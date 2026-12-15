@@ -1,37 +1,65 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Hold Right Alt to dictate into the Claude desktop app.
+"""Hold a key to dictate into the Claude desktop app.
 
-Pressing Right Alt brings Claude to the front and taps Ctrl+D, the app's
-default dictation shortcut, which turns the microphone on. Releasing Right Alt
-taps Ctrl+D again, which turns the microphone off and leaves the words in the
-prompt box.
+Pressing the push-to-talk key brings Claude to the front and taps Ctrl+D, the
+app's default dictation shortcut, which turns the microphone on. Releasing the
+key taps Ctrl+D again, which turns the microphone off and leaves the words in
+the prompt box. With "Send and read the reply aloud" switched on in the GNOME
+extension's settings, releasing the key also sends the prompt, and Claude's
+reply to it is read aloud.
 
-Other programs must not see Right Alt itself, because Claude would then read
-the tap as Ctrl+Alt+D and ignore it. So this program takes sole control of
-every keyboard and passes all other keys on through a virtual keyboard.
+Other programs must not see the push-to-talk key itself, because Claude would
+then read the tap as, for example, Ctrl+Alt+D and ignore it. So this program
+takes sole control of every keyboard and passes all other keys on through a
+virtual keyboard.
+
+Run as "claude-push-to-talk hook", it is the Claude Code hook that tells the
+running program when the sent prompt reaches Claude and when the reply is done.
 """
 
 import asyncio
 import errno
+import json
 import logging
+import os
+import re
+import socket
+import subprocess
 import sys
+import time
+from pathlib import Path
 
 import evdev
 from evdev import ecodes
 from gi.repository import Gio, GLib
 
-PUSH_TO_TALK_KEY = ecodes.KEY_RIGHTALT
+# Used until the GNOME extension's settings can be read.
+DEFAULT_PUSH_TO_TALK_KEY = ecodes.KEY_RIGHTALT
 
 # The Claude app's default "Dictation shortcut" on Linux (Settings, General).
 DICTATION_SHORTCUT = (ecodes.KEY_LEFTCTRL, ecodes.KEY_D)
+SEND_SHORTCUT = (ecodes.KEY_ENTER,)
+
+# After dictation stops, the app ignores Enter until the last words are in the
+# prompt box. A guess, to be tuned against the real app.
+SEND_DELAY_SECONDS = 1.0
+
+# A prompt that reaches Claude this soon after this program pressed Enter is
+# taken to be the dictated one. A guess, well above the second or so it takes.
+SENT_PROMPT_WINDOW_SECONDS = 10
 
 # Lets this program recognise its own virtual keyboard and leave it alone.
 VIRTUAL_KEYBOARD_NAME = "Claude push-to-talk virtual keyboard"
 
-# How often to look for keyboards that were plugged in or woke up. A guess,
-# short enough that a reconnected keyboard works again almost at once.
+# How often to look for keyboards that were plugged in or woke up, and for
+# changed settings. A guess, short enough that either seems to apply at once.
 RESCAN_SECONDS = 2
+
+HOOK_SOCKET = (
+    Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+    / "claude-push-to-talk.sock"
+)
 
 UDEV_RULE = "70-claude-push-to-talk.rules"
 EXTENSION_UUID = "claude-push-to-talk@phillord0000.github.io"
@@ -44,7 +72,7 @@ EXTENSION_TIMEOUT_MS = 500
 
 
 def is_plain_keyboard(device):
-    """True for a keyboard that has Right Alt and no mouse or touch parts.
+    """True for a keyboard with no mouse or touch parts.
 
     A device that also moves a pointer is left alone, because the virtual
     keyboard can only pass keys through.
@@ -52,25 +80,50 @@ def is_plain_keyboard(device):
     if device.name == VIRTUAL_KEYBOARD_NAME:
         return False
     capabilities = device.capabilities()
-    keys = capabilities.get(ecodes.EV_KEY, [])
     return (
-        PUSH_TO_TALK_KEY in keys
-        and ecodes.KEY_A in keys
+        ecodes.KEY_A in capabilities.get(ecodes.EV_KEY, [])
         and ecodes.EV_REL not in capabilities
         and ecodes.EV_ABS not in capabilities
     )
 
 
+def spoken_text(reply):
+    """The parts of a Markdown reply that make sense read aloud."""
+    text = re.sub(r"```.*?(```|\Z)", " ", reply, flags=re.DOTALL)  # code blocks
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # links keep only their words
+    text = re.sub(r"https?://\S+", "a link", text)
+    text = re.sub(r"^[-|: ]+$", "", text, flags=re.MULTILINE)  # table rules
+    text = re.sub(r"[`*#>|]", "", text)
+    return text.replace("_", " ")
+
+
 class PushToTalk:
-    """Turns Right Alt into Claude dictation and passes every other key through."""
+    """Turns the push-to-talk key into Claude dictation and passes every other key through."""
 
     def __init__(self, virtual_keyboard, session_bus):
         self.virtual_keyboard = virtual_keyboard
         self.session_bus = session_bus
+        self.push_to_talk_key = DEFAULT_PUSH_TO_TALK_KEY
+        self.send_and_read_aloud = False
         self.dictating = False
+        self.pending_send = None
+        # When this program last pressed Enter to send, until Claude Code reports the prompt.
+        self.prompt_sent_at = None
+        # Claude Code session whose next reply is read aloud.
+        self.reply_session = None
+        self.reading_aloud = False
         # Path of each input device already looked at: its forwarding task,
         # or None for a device that is not grabbed.
         self.devices = {}
+
+    def refresh_settings(self):
+        """Reads the settings from the GNOME extension, keeping the last ones if it cannot be reached."""
+        try:
+            reply = self.call_extension("GetSettings", "(ub)")
+        except GLib.Error:
+            # A key press reports this, so that it is logged once when it matters.
+            return
+        self.push_to_talk_key, self.send_and_read_aloud = reply.unpack()
 
     def watch_new_keyboards(self):
         present = set(evdev.list_devices())
@@ -97,7 +150,7 @@ class PushToTalk:
                 device.grab()
             except OSError as error:
                 logging.warning(
-                    "Right Alt on %s works as a normal Alt key, because another program "
+                    "The push-to-talk key on %s works as a normal key, because another program "
                     "has sole control of that keyboard (%s).",
                     device.name,
                     error.strerror,
@@ -109,10 +162,10 @@ class PushToTalk:
             self.devices[path] = asyncio.create_task(self.forward_keys(device))
 
     async def forward_keys(self, keyboard):
-        """Passes one keyboard's keys on until it is unplugged, keeping Right Alt back."""
+        """Passes one keyboard's keys on until it is unplugged, keeping the push-to-talk key back."""
         try:
             async for event in keyboard.async_read_loop():
-                if event.type == ecodes.EV_KEY and event.code == PUSH_TO_TALK_KEY:
+                if event.type == ecodes.EV_KEY and event.code == self.push_to_talk_key:
                     self.on_push_to_talk_key(event.value)
                 elif event.type == ecodes.EV_KEY or (
                     event.type == ecodes.EV_SYN and event.code == ecodes.SYN_REPORT
@@ -129,58 +182,136 @@ class PushToTalk:
 
     def on_push_to_talk_key(self, value):
         if value == evdev.KeyEvent.key_down and not self.dictating:
-            self.dictating = self.tap_dictation_shortcut()
+            self.stop_reading_aloud()
+            if self.pending_send is not None:
+                # Pressed again before the send, so the next release sends both parts together.
+                self.pending_send.cancel()
+            self.dictating = self.tap_in_claude(DICTATION_SHORTCUT)
         elif value == evdev.KeyEvent.key_up and self.dictating:
-            self.tap_dictation_shortcut()
             self.dictating = False
+            if self.tap_in_claude(DICTATION_SHORTCUT) and self.send_and_read_aloud:
+                self.pending_send = asyncio.create_task(self.send_prompt())
 
-    def tap_dictation_shortcut(self):
-        """Brings Claude to the front and taps Ctrl+D; returns whether the tap was sent."""
+    async def send_prompt(self):
+        await asyncio.sleep(SEND_DELAY_SECONDS)
+        if self.tap_in_claude(SEND_SHORTCUT):
+            self.prompt_sent_at = time.monotonic()
+
+    def tap_in_claude(self, keys):
+        """Brings Claude to the front and taps a key combination; returns whether it was sent."""
         if not self.bring_claude_forward():
             return False
-        for key, value in [
-            (DICTATION_SHORTCUT[0], evdev.KeyEvent.key_down),
-            (DICTATION_SHORTCUT[1], evdev.KeyEvent.key_down),
-            (DICTATION_SHORTCUT[1], evdev.KeyEvent.key_up),
-            (DICTATION_SHORTCUT[0], evdev.KeyEvent.key_up),
-        ]:
-            self.virtual_keyboard.write(ecodes.EV_KEY, key, value)
+        for key in keys:
+            self.virtual_keyboard.write(ecodes.EV_KEY, key, evdev.KeyEvent.key_down)
+            self.virtual_keyboard.syn()
+        for key in reversed(keys):
+            self.virtual_keyboard.write(ecodes.EV_KEY, key, evdev.KeyEvent.key_up)
             self.virtual_keyboard.syn()
         return True
 
     def bring_claude_forward(self):
         """Asks the GNOME extension to focus Claude; returns whether Claude now has the keyboard."""
         try:
-            reply = self.session_bus.call_sync(
-                "org.gnome.Shell",
-                EXTENSION_OBJECT_PATH,
-                EXTENSION_INTERFACE,
-                "FocusClaude",
-                None,
-                GLib.VariantType("(b)"),
-                Gio.DBusCallFlags.NONE,
-                EXTENSION_TIMEOUT_MS,
-                None,
-            )
+            (focused,) = self.call_extension("FocusClaude", "(b)").unpack()
         except GLib.Error as error:
             logging.error(
-                "Right Alt ignored: cannot reach the Claude Push to Talk GNOME extension (%s). "
+                "Push-to-talk key ignored: cannot reach the Claude Push to Talk GNOME extension (%s). "
                 "Install it, log out and back in, then run: gnome-extensions enable %s",
                 error.message,
                 EXTENSION_UUID,
             )
             return False
-        (focused,) = reply.unpack()
         if not focused:
-            logging.warning("Right Alt ignored: no Claude window to bring forward. Is the Claude app open?")
+            logging.warning(
+                "Push-to-talk key ignored: no Claude window to bring forward. Is the Claude app open?"
+            )
         return focused
+
+    def call_extension(self, method, reply_type):
+        return self.session_bus.call_sync(
+            "org.gnome.Shell",
+            EXTENSION_OBJECT_PATH,
+            EXTENSION_INTERFACE,
+            method,
+            None,
+            GLib.VariantType(reply_type),
+            Gio.DBusCallFlags.NONE,
+            EXTENSION_TIMEOUT_MS,
+            None,
+        )
+
+    async def on_hook_message(self, reader, writer):
+        """Handles one message passed on by "claude-push-to-talk hook"."""
+        try:
+            message = json.loads(await reader.read())
+        except ValueError as error:
+            logging.warning(
+                "Ignored a Claude Code hook message that is not JSON (%s).", error
+            )
+            return
+        finally:
+            writer.close()
+        if not isinstance(message, dict):
+            logging.warning(
+                "Ignored a Claude Code hook message that is not a JSON object."
+            )
+            return
+
+        event = message.get("hook_event_name")
+        if event == "UserPromptSubmit" and self.prompt_sent_at is not None:
+            if time.monotonic() - self.prompt_sent_at <= SENT_PROMPT_WINDOW_SECONDS:
+                self.reply_session = message.get("session_id")
+            self.prompt_sent_at = None
+        elif (
+            event == "Stop"
+            and self.reply_session is not None
+            and message.get("session_id") == self.reply_session
+        ):
+            self.reply_session = None
+            # Reading aloud while the microphone is on would dictate the reply back in.
+            if self.send_and_read_aloud and not self.dictating:
+                self.read_aloud(str(message.get("last_assistant_message", "")))
+
+    def read_aloud(self, reply):
+        self.stop_reading_aloud()
+        self.reading_aloud = self.run_speech_command("--", spoken_text(reply))
+
+    def stop_reading_aloud(self):
+        if self.reading_aloud:
+            self.run_speech_command("--cancel")
+            self.reading_aloud = False
+
+    def run_speech_command(self, *arguments):
+        """Runs spd-say, the speech-dispatcher client, without waiting; returns whether it started."""
+        try:
+            subprocess.Popen(["spd-say", *arguments])
+        except OSError as error:
+            logging.error(
+                "Cannot read replies aloud: spd-say did not start (%s). Install speech-dispatcher.",
+                error,
+            )
+            return False
+        return True
+
+
+def forward_hook_message():
+    """Runs as a Claude Code hook: passes the hook's message on to the running program."""
+    message = sys.stdin.buffer.read()
+    try:
+        with socket.socket(socket.AF_UNIX) as connection:
+            connection.settimeout(1)
+            connection.connect(str(HOOK_SOCKET))
+            connection.sendall(message)
+    except OSError:
+        # Push-to-talk is not running, so there is no one to tell.
+        pass
 
 
 async def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     if not evdev.list_devices():
         logging.error(
-            "Cannot read any keyboard, so Right Alt will act as normal. Install %s into "
+            "Cannot read any keyboard, so the push-to-talk key will act as normal. Install %s into "
             "/etc/udev/rules.d/, run 'sudo udevadm control --reload && sudo udevadm trigger', "
             "then restart this.",
             UDEV_RULE,
@@ -195,10 +326,21 @@ async def main():
         )
 
     push_to_talk = PushToTalk(virtual_keyboard, Gio.bus_get_sync(Gio.BusType.SESSION))
+    HOOK_SOCKET.unlink(missing_ok=True)
+    await asyncio.start_unix_server(push_to_talk.on_hook_message, path=HOOK_SOCKET)
     while True:
+        push_to_talk.refresh_settings()
         push_to_talk.watch_new_keyboards()
         await asyncio.sleep(RESCAN_SECONDS)
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    if sys.argv[1:] == ["hook"]:
+        forward_hook_message()
+    elif len(sys.argv) == 1:
+        asyncio.run(main())
+    else:
+        sys.exit(
+            "Usage: claude-push-to-talk [hook]\n"
+            "Run it with no arguments to start push-to-talk. Claude Code runs 'claude-push-to-talk hook' itself."
+        )

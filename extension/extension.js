@@ -16,11 +16,16 @@ const DBUS_INTERFACE = `
     <method name="FocusClaude">
       <arg type="b" direction="out" name="focused"/>
     </method>
+    <method name="GetSettings">
+      <arg type="u" direction="out" name="push_to_talk_key"/>
+      <arg type="b" direction="out" name="send_and_read_aloud"/>
+    </method>
   </interface>
 </node>`;
 
 export default class ClaudePushToTalkExtension extends Extension {
     enable() {
+        this._settings = this.getSettings();
         this._dbusObject = Gio.DBusExportedObject.wrapJSObject(DBUS_INTERFACE, this);
         this._dbusObject.export(Gio.DBus.session, DBUS_OBJECT_PATH);
     }
@@ -28,6 +33,16 @@ export default class ClaudePushToTalkExtension extends Extension {
     disable() {
         this._dbusObject.unexport();
         this._dbusObject = null;
+        this._settings = null;
+    }
+
+    // The claude-push-to-talk program asks for these every few seconds,
+    // so a change in the settings window applies without restarting it.
+    GetSettings() {
+        return [
+            this._settings.get_uint('push-to-talk-key'),
+            this._settings.get_boolean('send-and-read-aloud'),
+        ];
     }
 
     // Programs on Wayland cannot switch windows themselves, so the

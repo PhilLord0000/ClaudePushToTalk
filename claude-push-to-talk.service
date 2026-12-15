@@ -1,5 +1,5 @@
 [Unit]
-Description=Hold Right Alt to dictate into the Claude desktop app
+Description=Hold a key to dictate into the Claude desktop app
 Documentation=https://github.com/PhilLord0000/claude-push-to-talk
 PartOf=graphical-session.target
 After=graphical-session.target

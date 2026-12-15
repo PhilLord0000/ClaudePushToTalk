@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.claude-push-to-talk"
+          path="/org/gnome/shell/extensions/claude-push-to-talk/">
+    <key name="push-to-talk-key" type="u">
+      <!-- 100 is Right Alt (KEY_RIGHTALT in linux/input-event-codes.h). -->
+      <default>100</default>
+      <summary>Push-to-talk key</summary>
+      <description>Linux input event code of the key to hold while talking to Claude.</description>
+    </key>
+    <key name="send-and-read-aloud" type="b">
+      <default>false</default>
+      <summary>Send and read the reply aloud</summary>
+      <description>When the key is released, send the prompt, then read Claude's reply aloud.</description>
+    </key>
+  </schema>
+</schemalist>
