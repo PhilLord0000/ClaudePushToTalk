@@ -1,0 +1,14 @@
+[Unit]
+Description=Hold Right Alt to dictate into the Claude desktop app
+Documentation=https://github.com/PhilLord0000/claude-push-to-talk
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=claude-push-to-talk
+Restart=on-failure
+# A guess: slow enough not to flood the log while waiting for the udev rule.
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
