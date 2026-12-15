@@ -1,7 +1,7 @@
 {
   "uuid": "claude-push-to-talk@phillord0000.github.io",
   "name": "Claude Push to Talk",
-  "description": "Hold a key to talk to the Claude desktop app from any window, and optionally hear its replies read aloud. Holds the settings and brings Claude to the front for the claude-push-to-talk program, which it needs; see the project page. Unofficial; not made by Anthropic.",
+  "description": "Hold a key to talk to the Claude desktop app from any window, and optionally send the prompt when you let go. Holds the settings and brings Claude to the front for the claude-push-to-talk program, which it needs; see the project page. Unofficial; not made by Anthropic.",
   "shell-version": ["51"],
   "url": "https://github.com/PhilLord0000/claude-push-to-talk",
   "settings-schema": "org.gnome.shell.extensions.claude-push-to-talk",

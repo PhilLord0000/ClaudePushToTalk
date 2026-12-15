@@ -8,10 +8,10 @@
       <summary>Push-to-talk key</summary>
       <description>Linux input event code of the key to hold while talking to Claude.</description>
     </key>
-    <key name="send-and-read-aloud" type="b">
+    <key name="send-on-release" type="b">
       <default>false</default>
-      <summary>Send and read the reply aloud</summary>
-      <description>When the key is released, send the prompt, then read Claude's reply aloud.</description>
+      <summary>Send when you let go</summary>
+      <description>When the key is released, send the prompt once the words are in the prompt box.</description>
     </key>
   </schema>
 </schemalist>

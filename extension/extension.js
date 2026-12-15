@@ -18,7 +18,7 @@ const DBUS_INTERFACE = `
     </method>
     <method name="GetSettings">
       <arg type="u" direction="out" name="push_to_talk_key"/>
-      <arg type="b" direction="out" name="send_and_read_aloud"/>
+      <arg type="b" direction="out" name="send_on_release"/>
     </method>
   </interface>
 </node>`;
@@ -41,7 +41,7 @@ export default class ClaudePushToTalkExtension extends Extension {
     GetSettings() {
         return [
             this._settings.get_uint('push-to-talk-key'),
-            this._settings.get_boolean('send-and-read-aloud'),
+            this._settings.get_boolean('send-on-release'),
         ];
     }
 

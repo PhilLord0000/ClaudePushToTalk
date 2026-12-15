@@ -82,13 +82,13 @@ export default class ClaudePushToTalkPreferences extends ExtensionPreferences {
         keyRow.add_suffix(keyButton);
         group.add(keyRow);
 
-        const readAloudRow = new Adw.SwitchRow({
-            title: 'Send and read the reply aloud',
-            subtitle: "Letting go of the key sends the prompt, and Claude's reply is read aloud. " +
-                'Needs the Claude Code hooks from the project page.',
+        const sendRow = new Adw.SwitchRow({
+            title: 'Send when you let go',
+            subtitle: 'Letting go of the key sends the prompt, ' +
+                'so misheard words reach Claude without a chance to fix them.',
         });
-        settings.bind('send-and-read-aloud', readAloudRow, 'active', Gio.SettingsBindFlags.DEFAULT);
-        group.add(readAloudRow);
+        settings.bind('send-on-release', sendRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        group.add(sendRow);
 
         const page = new Adw.PreferencesPage();
         page.add(group);

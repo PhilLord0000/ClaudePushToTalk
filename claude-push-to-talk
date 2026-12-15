@@ -5,30 +5,19 @@
 Pressing the push-to-talk key brings Claude to the front and taps Ctrl+D, the
 app's default dictation shortcut, which turns the microphone on. Releasing the
 key taps Ctrl+D again, which turns the microphone off and leaves the words in
-the prompt box. With "Send and read the reply aloud" switched on in the GNOME
-extension's settings, releasing the key also sends the prompt, and Claude's
-reply to it is read aloud.
+the prompt box. With "Send when you let go" switched on in the GNOME
+extension's settings, releasing the key also sends the prompt.
 
 Other programs must not see the push-to-talk key itself, because Claude would
 then read the tap as, for example, Ctrl+Alt+D and ignore it. So this program
 takes sole control of every keyboard and passes all other keys on through a
 virtual keyboard.
-
-Run as "claude-push-to-talk hook", it is the Claude Code hook that tells the
-running program when the sent prompt reaches Claude and when the reply is done.
 """
 
 import asyncio
 import errno
-import json
 import logging
-import os
-import re
-import socket
-import subprocess
 import sys
-import time
-from pathlib import Path
 
 import evdev
 from evdev import ecodes
@@ -45,21 +34,12 @@ SEND_SHORTCUT = (ecodes.KEY_ENTER,)
 # prompt box. A guess, to be tuned against the real app.
 SEND_DELAY_SECONDS = 1.0
 
-# A prompt that reaches Claude this soon after this program pressed Enter is
-# taken to be the dictated one. A guess, well above the second or so it takes.
-SENT_PROMPT_WINDOW_SECONDS = 10
-
 # Lets this program recognise its own virtual keyboard and leave it alone.
 VIRTUAL_KEYBOARD_NAME = "Claude push-to-talk virtual keyboard"
 
 # How often to look for keyboards that were plugged in or woke up, and for
 # changed settings. A guess, short enough that either seems to apply at once.
 RESCAN_SECONDS = 2
-
-HOOK_SOCKET = (
-    Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
-    / "claude-push-to-talk.sock"
-)
 
 UDEV_RULE = "70-claude-push-to-talk.rules"
 EXTENSION_UUID = "claude-push-to-talk@phillord0000.github.io"
@@ -87,16 +67,6 @@ def is_plain_keyboard(device):
     )
 
 
-def spoken_text(reply):
-    """The parts of a Markdown reply that make sense read aloud."""
-    text = re.sub(r"```.*?(```|\Z)", " ", reply, flags=re.DOTALL)  # code blocks
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # links keep only their words
-    text = re.sub(r"https?://\S+", "a link", text)
-    text = re.sub(r"^[-|: ]+$", "", text, flags=re.MULTILINE)  # table rules
-    text = re.sub(r"[`*#>|]", "", text)
-    return text.replace("_", " ")
-
-
 class PushToTalk:
     """Turns the push-to-talk key into Claude dictation and passes every other key through."""
 
@@ -104,14 +74,9 @@ class PushToTalk:
         self.virtual_keyboard = virtual_keyboard
         self.session_bus = session_bus
         self.push_to_talk_key = DEFAULT_PUSH_TO_TALK_KEY
-        self.send_and_read_aloud = False
+        self.send_on_release = False
         self.dictating = False
         self.pending_send = None
-        # When this program last pressed Enter to send, until Claude Code reports the prompt.
-        self.prompt_sent_at = None
-        # Claude Code session whose next reply is read aloud.
-        self.reply_session = None
-        self.reading_aloud = False
         # Path of each input device already looked at: its forwarding task,
         # or None for a device that is not grabbed.
         self.devices = {}
@@ -123,7 +88,7 @@ class PushToTalk:
         except GLib.Error:
             # A key press reports this, so that it is logged once when it matters.
             return
-        self.push_to_talk_key, self.send_and_read_aloud = reply.unpack()
+        self.push_to_talk_key, self.send_on_release = reply.unpack()
 
     def watch_new_keyboards(self):
         present = set(evdev.list_devices())
@@ -182,20 +147,18 @@ class PushToTalk:
 
     def on_push_to_talk_key(self, value):
         if value == evdev.KeyEvent.key_down and not self.dictating:
-            self.stop_reading_aloud()
             if self.pending_send is not None:
                 # Pressed again before the send, so the next release sends both parts together.
                 self.pending_send.cancel()
             self.dictating = self.tap_in_claude(DICTATION_SHORTCUT)
         elif value == evdev.KeyEvent.key_up and self.dictating:
             self.dictating = False
-            if self.tap_in_claude(DICTATION_SHORTCUT) and self.send_and_read_aloud:
+            if self.tap_in_claude(DICTATION_SHORTCUT) and self.send_on_release:
                 self.pending_send = asyncio.create_task(self.send_prompt())
 
     async def send_prompt(self):
         await asyncio.sleep(SEND_DELAY_SECONDS)
-        if self.tap_in_claude(SEND_SHORTCUT):
-            self.prompt_sent_at = time.monotonic()
+        self.tap_in_claude(SEND_SHORTCUT)
 
     def tap_in_claude(self, keys):
         """Brings Claude to the front and taps a key combination; returns whether it was sent."""
@@ -240,72 +203,6 @@ class PushToTalk:
             None,
         )
 
-    async def on_hook_message(self, reader, writer):
-        """Handles one message passed on by "claude-push-to-talk hook"."""
-        try:
-            message = json.loads(await reader.read())
-        except ValueError as error:
-            logging.warning(
-                "Ignored a Claude Code hook message that is not JSON (%s).", error
-            )
-            return
-        finally:
-            writer.close()
-        if not isinstance(message, dict):
-            logging.warning(
-                "Ignored a Claude Code hook message that is not a JSON object."
-            )
-            return
-
-        event = message.get("hook_event_name")
-        if event == "UserPromptSubmit" and self.prompt_sent_at is not None:
-            if time.monotonic() - self.prompt_sent_at <= SENT_PROMPT_WINDOW_SECONDS:
-                self.reply_session = message.get("session_id")
-            self.prompt_sent_at = None
-        elif (
-            event == "Stop"
-            and self.reply_session is not None
-            and message.get("session_id") == self.reply_session
-        ):
-            self.reply_session = None
-            # Reading aloud while the microphone is on would dictate the reply back in.
-            if self.send_and_read_aloud and not self.dictating:
-                self.read_aloud(str(message.get("last_assistant_message", "")))
-
-    def read_aloud(self, reply):
-        self.stop_reading_aloud()
-        self.reading_aloud = self.run_speech_command("--", spoken_text(reply))
-
-    def stop_reading_aloud(self):
-        if self.reading_aloud:
-            self.run_speech_command("--cancel")
-            self.reading_aloud = False
-
-    def run_speech_command(self, *arguments):
-        """Runs spd-say, the speech-dispatcher client, without waiting; returns whether it started."""
-        try:
-            subprocess.Popen(["spd-say", *arguments])
-        except OSError as error:
-            logging.error(
-                "Cannot read replies aloud: spd-say did not start (%s). Install speech-dispatcher.",
-                error,
-            )
-            return False
-        return True
-
-
-def forward_hook_message():
-    """Runs as a Claude Code hook: passes the hook's message on to the running program."""
-    message = sys.stdin.buffer.read()
-    try:
-        with socket.socket(socket.AF_UNIX) as connection:
-            connection.settimeout(1)
-            connection.connect(str(HOOK_SOCKET))
-            connection.sendall(message)
-    except OSError:
-        # Push-to-talk is not running, so there is no one to tell.
-        pass
-
 
 async def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -326,8 +223,6 @@ async def main():
         )
 
     push_to_talk = PushToTalk(virtual_keyboard, Gio.bus_get_sync(Gio.BusType.SESSION))
-    HOOK_SOCKET.unlink(missing_ok=True)
-    await asyncio.start_unix_server(push_to_talk.on_hook_message, path=HOOK_SOCKET)
     while True:
         push_to_talk.refresh_settings()
         push_to_talk.watch_new_keyboards()
@@ -335,12 +230,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["hook"]:
-        forward_hook_message()
-    elif len(sys.argv) == 1:
-        asyncio.run(main())
-    else:
-        sys.exit(
-            "Usage: claude-push-to-talk [hook]\n"
-            "Run it with no arguments to start push-to-talk. Claude Code runs 'claude-push-to-talk hook' itself."
-        )
+    asyncio.run(main())
