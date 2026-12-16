@@ -1,4 +1,4 @@
-# Claude Push to Talk
+# Claude Push to Talk GNOME Extension 
 
 A GNOME Shell extension: hold a key of your choice to talk to the Claude desktop app, from any window.
 
