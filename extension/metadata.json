@@ -3,7 +3,7 @@
   "name": "Claude Push to Talk",
   "description": "Hold a key to talk to the Claude desktop app from any window, and optionally send the prompt when you let go. Set Claude's dictation shortcut to Ctrl+Shift+F12 first; see the project page. Unofficial; not made by Anthropic.",
   "shell-version": ["51"],
-  "url": "https://github.com/PhilLord0000/claude-push-to-talk",
+  "url": "https://github.com/PhilLord0000/ClaudePushToTalk",
   "settings-schema": "org.gnome.shell.extensions.claude-push-to-talk",
   "version": 1
 }

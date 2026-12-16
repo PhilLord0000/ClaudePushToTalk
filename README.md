@@ -25,8 +25,8 @@ so it needs no extra permissions and gives no other program access to your keybo
 ## Install
 
 ```bash
-git clone https://github.com/PhilLord0000/claude-push-to-talk.git
-cd claude-push-to-talk
+git clone https://github.com/PhilLord0000/ClaudePushToTalk.git
+cd ClaudePushToTalk
 gnome-extensions pack extension --force
 gnome-extensions install --force claude-push-to-talk@phillord0000.github.io.shell-extension.zip
 ```
