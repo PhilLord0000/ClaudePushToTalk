@@ -26,6 +26,7 @@ const MODIFIER_KEYVALS = new Set([
     Gdk.KEY_Super_L, Gdk.KEY_Super_R,
     Gdk.KEY_Hyper_L, Gdk.KEY_Hyper_R,
     Gdk.KEY_ISO_Level3_Shift, Gdk.KEY_ISO_Level5_Shift,
+    Gdk.KEY_Caps_Lock,
 ]);
 
 const HELD_MODIFIERS = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK |
@@ -34,8 +35,8 @@ const HELD_MODIFIERS = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK
 // Why a key cannot be the push-to-talk key, or null when it can.
 function refusalReason(keyval, state) {
     if (MODIFIER_KEYVALS.has(keyval)) {
-        return 'Ctrl, Alt, Shift and Super cannot be used on their own. ' +
-            'To use Right Alt, set it up as the project page describes, then press it here.';
+        return 'Ctrl, Alt, Shift, Super and Caps Lock cannot be used as they are. ' +
+            'The project page shows how to turn one into a key that can.';
     }
     if (keyval === Gdk.KEY_Multi_key) {
         // The Compose Key also reaches the focused app, which then swallows
@@ -45,11 +46,13 @@ function refusalReason(keyval, state) {
     if (state & HELD_MODIFIERS)
         return 'Press a single key, without holding Ctrl, Alt, Shift or Super.';
     if (Gdk.keyval_to_unicode(keyval) !== 0 || TYPING_KEYVALS.has(keyval))
-        return 'That key is needed for typing. Pick another, such as Right Alt set up as F24, or Menu.';
+        return 'That key is needed for typing. Pick one you do not type with, such as Menu, Pause or Insert.';
     return null;
 }
 
 function shortcutLabel(accelerator) {
+    if (!accelerator)
+        return 'Choose a key';
     const [, keyval] = Gtk.accelerator_parse(accelerator);
     return Gtk.accelerator_get_label(keyval, 0);
 }

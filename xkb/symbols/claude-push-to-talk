@@ -1,6 +1,23 @@
-// Right Alt types F24, a key apps ignore, so it can be the push-to-talk key
-// without acting as Alt or starting a Compose sequence.
+// Each option turns one modifier key into F24, a key apps ignore, so it can be
+// the push-to-talk key. While a modifier is held, the Ctrl+D the extension
+// types would become another shortcut, such as Ctrl+Alt+D, which Claude ignores.
+
 partial modifier_keys
 xkb_symbols "ralt_f24" {
     replace key <RALT> { type[Group1] = "ONE_LEVEL", symbols[Group1] = [ F24 ] };
+};
+
+partial modifier_keys
+xkb_symbols "rctrl_f24" {
+    replace key <RCTL> { type[Group1] = "ONE_LEVEL", symbols[Group1] = [ F24 ] };
+};
+
+partial modifier_keys
+xkb_symbols "rwin_f24" {
+    replace key <RWIN> { type[Group1] = "ONE_LEVEL", symbols[Group1] = [ F24 ] };
+};
+
+partial modifier_keys
+xkb_symbols "caps_f24" {
+    replace key <CAPS> { type[Group1] = "ONE_LEVEL", symbols[Group1] = [ F24 ] };
 };

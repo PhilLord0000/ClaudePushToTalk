@@ -3,8 +3,8 @@
   <schema id="org.gnome.shell.extensions.claude-push-to-talk"
           path="/org/gnome/shell/extensions/claude-push-to-talk/">
     <key name="push-to-talk-shortcut" type="as">
-      <!-- F24 is Right Alt once the key map from the project's xkb folder is in use. -->
-      <default><![CDATA[['F24']]]></default>
+      <!-- Empty until chosen in the settings window, because no one key suits every keyboard. -->
+      <default><![CDATA[[]]]></default>
       <summary>Push-to-talk key</summary>
       <description>Key to hold while talking to Claude, as a GTK accelerator name.</description>
     </key>

@@ -1,5 +1,8 @@
-// Adds the option claude-push-to-talk:ralt_f24 on top of the system rules.
+// Adds the claude-push-to-talk options on top of the system rules.
 ! option = symbols
   claude-push-to-talk:ralt_f24 = +claude-push-to-talk(ralt_f24)
+  claude-push-to-talk:rctrl_f24 = +claude-push-to-talk(rctrl_f24)
+  claude-push-to-talk:rwin_f24 = +claude-push-to-talk(rwin_f24)
+  claude-push-to-talk:caps_f24 = +claude-push-to-talk(caps_f24)
 
 ! include %S/evdev
