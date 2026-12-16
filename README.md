@@ -10,18 +10,17 @@ Unofficial; not made by or affiliated with Anthropic.
 
 ## How it works
 
-The Claude desktop app has a dictation shortcut, Ctrl+D.
+The Claude desktop app has a dictation shortcut.
 It only works while the Claude window is in front, and each press switches dictation on or off.
 The extension registers your push-to-talk key as a GNOME shortcut that reports both pressing and letting go.
-Pressing it brings Claude to the front and types Ctrl+D; letting go types Ctrl+D again.
+Pressing it brings Claude to the front and types the dictation shortcut; letting go types it again.
 It types through a virtual keyboard that exists only inside GNOME Shell, like the on-screen keyboard,
 so it needs no extra permissions and gives no other program access to your keyboard.
 
 ## Requirements
 
 - GNOME Shell 51.
-- The Claude desktop app, installed with the desktop file `com.anthropic.Claude.desktop`,
-  and with its dictation shortcut left at the default, Ctrl+D.
+- The Claude desktop app, installed with the desktop file `com.anthropic.Claude.desktop`.
 
 ## Install
 
@@ -31,6 +30,11 @@ cd claude-push-to-talk
 gnome-extensions pack extension --force
 gnome-extensions install --force claude-push-to-talk@phillord0000.github.io.shell-extension.zip
 ```
+
+In the Claude app, open Settings, General, set **Dictation shortcut** to custom, and press **Ctrl+Shift+F12**.
+The extension types this combination by default rather than Claude's own default, Ctrl+D,
+because Ctrl+D closes the shell if your cursor is in Claude's terminal panel.
+If you don't mind that, leave Claude's setting alone and choose Ctrl+D in the extension's settings instead.
 
 Log out and back in so that GNOME finds the extension, then turn it on and choose your key:
 
@@ -44,13 +48,15 @@ gnome-extensions prefs claude-push-to-talk@phillord0000.github.io
 - **Push-to-talk key**: click the button, then press the key to use.
   Any single key you don't type with works, such as Menu, Pause, Insert or a spare function key.
   The key stops doing anything else.
+- **Claude's dictation shortcut**: Ctrl+Shift+F12 or Ctrl+D.
+  It must match **Dictation shortcut** in the Claude app's Settings, General, because the extension types it to start and stop dictation.
 - **Send when you let go**: letting go of the key sends the prompt as soon as your words are in the prompt box.
   Misheard words are sent without a chance to fix them.
 
 ## Using a modifier key
 
 Ctrl, Alt, Shift, Super and Caps Lock can't be used as they are,
-because while you hold one, the Ctrl+D the extension types becomes another shortcut, such as Ctrl+Alt+D, which Claude ignores.
+because while you hold one, the dictation shortcut the extension types becomes another shortcut, such as Ctrl+Alt+Shift+F12, which Claude ignores.
 The Compose Key can't be used either, because the app you are in treats it as the start of a special character.
 
 The `xkb` folder holds a small key map that turns one of these keys into F24, a key apps ignore.
@@ -84,7 +90,10 @@ gsettings set org.gnome.desktop.input-sources xkb-options "$(gsettings get org.g
 
 ## Limitations
 
-- It always types Ctrl+D, so it stops working if you change Claude's dictation shortcut.
+- Claude's dictation shortcut must be one of the two the extension offers.
+- Dictation does not start while your cursor is in the terminal inside Claude, because the terminal takes the key combination.
+  With Ctrl+Shift+F12 that shows at most a few stray characters there; with Ctrl+D it closes the shell.
+  Click the prompt box first.
 - It has only been tested on GNOME Shell 51.
 
 ## Uninstall

@@ -1,6 +1,6 @@
 // Each option turns one modifier key into F24, a key apps ignore, so it can be
-// the push-to-talk key. While a modifier is held, the Ctrl+D the extension
-// types would become another shortcut, such as Ctrl+Alt+D, which Claude ignores.
+// the push-to-talk key. While a modifier is held, the shortcut the extension
+// types would become another shortcut, which Claude ignores.
 
 partial modifier_keys
 xkb_symbols "ralt_f24" {

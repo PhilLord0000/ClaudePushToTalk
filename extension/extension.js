@@ -11,12 +11,18 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 // Desktop file of the Claude desktop app, as installed in /usr/share/applications.
 const CLAUDE_APP_ID = 'com.anthropic.Claude.desktop';
 
-// The Claude app's default "Dictation shortcut" on Linux (Settings, General).
-const DICTATION_SHORTCUT = [Clutter.KEY_Control_L, Clutter.KEY_d];
+// The choices for the Claude app's "Dictation shortcut" (Settings, General).
+// Ctrl+D is Claude's default, but in Claude's terminal panel it ends the input
+// and closes the shell, while Ctrl+Shift+F12 only sends a key code there.
+const DICTATION_SHORTCUTS = {
+    'ctrl-shift-f12': [Clutter.KEY_Control_L, Clutter.KEY_Shift_L, Clutter.KEY_F12],
+    'ctrl-d': [Clutter.KEY_Control_L, Clutter.KEY_d],
+};
 const SEND_SHORTCUT = [Clutter.KEY_Return];
 
 // After dictation stops, the app ignores Enter until the last words are in
-// the prompt box. A guess, to be tuned against the real app.
+// the prompt box. Chosen by hand; whole sentences arrived with this wait when
+// tested against Claude desktop 3.6556.2.
 const SEND_DELAY_MS = 1000;
 
 export default class ClaudePushToTalkExtension extends Extension {
@@ -49,10 +55,10 @@ export default class ClaudePushToTalkExtension extends Extension {
         if (event.type() === Clutter.EventType.KEY_PRESS && !this._dictating) {
             // Pressed again before the send, so the next release sends both parts together.
             this._cancelSend();
-            this._dictating = this._tapInClaude(DICTATION_SHORTCUT);
+            this._dictating = this._tapInClaude(this._dictationShortcut());
         } else if (event.type() === Clutter.EventType.KEY_RELEASE && this._dictating) {
             this._dictating = false;
-            if (this._tapInClaude(DICTATION_SHORTCUT) && this._settings.get_boolean('send-on-release')) {
+            if (this._tapInClaude(this._dictationShortcut()) && this._settings.get_boolean('send-on-release')) {
                 this._sendTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SEND_DELAY_MS, () => {
                     this._sendTimeoutId = 0;
                     this._tapInClaude(SEND_SHORTCUT);
@@ -60,6 +66,10 @@ export default class ClaudePushToTalkExtension extends Extension {
                 });
             }
         }
+    }
+
+    _dictationShortcut() {
+        return DICTATION_SHORTCUTS[this._settings.get_string('dictation-shortcut')];
     }
 
     _cancelSend() {

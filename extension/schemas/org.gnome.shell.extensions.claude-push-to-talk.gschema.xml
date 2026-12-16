@@ -8,6 +8,16 @@
       <summary>Push-to-talk key</summary>
       <description>Key to hold while talking to Claude, as a GTK accelerator name.</description>
     </key>
+    <key name="dictation-shortcut" type="s">
+      <choices>
+        <choice value="ctrl-shift-f12"/>
+        <choice value="ctrl-d"/>
+      </choices>
+      <!-- Not Claude's default Ctrl+D, which closes the shell in Claude's terminal panel. -->
+      <default>'ctrl-shift-f12'</default>
+      <summary>Claude's dictation shortcut</summary>
+      <description>The shortcut set as Dictation shortcut in the Claude app, which the extension types.</description>
+    </key>
     <key name="send-on-release" type="b">
       <default>false</default>
       <summary>Send when you let go</summary>

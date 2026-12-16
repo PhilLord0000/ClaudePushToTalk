@@ -16,8 +16,8 @@ const TYPING_KEYVALS = new Set([
     Gdk.KEY_BackSpace,
 ]);
 
-// Holding one of these while the extension types Ctrl+D would turn it into
-// another shortcut, such as Ctrl+Alt+D, which Claude ignores.
+// Holding one of these while the extension types the dictation shortcut would
+// turn it into another shortcut, which Claude ignores.
 const MODIFIER_KEYVALS = new Set([
     Gdk.KEY_Shift_L, Gdk.KEY_Shift_R,
     Gdk.KEY_Control_L, Gdk.KEY_Control_R,
@@ -40,7 +40,7 @@ function refusalReason(keyval, state) {
     }
     if (keyval === Gdk.KEY_Multi_key) {
         // The Compose Key also reaches the focused app, which then swallows
-        // the typed Ctrl+D into a Compose sequence.
+        // the typed dictation shortcut into a Compose sequence.
         return 'The Compose Key cannot be used, because Claude would treat it as the start of a special character.';
     }
     if (state & HELD_MODIFIERS)
@@ -106,6 +106,27 @@ export default class ClaudePushToTalkPreferences extends ExtensionPreferences {
         });
         keyRow.add_suffix(keyButton);
         group.add(keyRow);
+
+        const dictationChoices = [
+            ['ctrl-shift-f12', 'Ctrl+Shift+F12'],
+            ['ctrl-d', 'Ctrl+D'],
+        ];
+        const dictationRow = new Adw.ComboRow({
+            title: "Claude's dictation shortcut",
+            subtitle: 'Must match Dictation shortcut in the Claude app (Settings, General). ' +
+                "Claude's default, Ctrl+D, closes the shell if you are in Claude's terminal panel.",
+            model: Gtk.StringList.new(dictationChoices.map(([, label]) => label)),
+        });
+        const showDictationShortcut = () => {
+            dictationRow.selected = dictationChoices.findIndex(
+                ([value]) => value === settings.get_string('dictation-shortcut'));
+        };
+        showDictationShortcut();
+        settings.connect('changed::dictation-shortcut', showDictationShortcut);
+        dictationRow.connect('notify::selected', () => {
+            settings.set_string('dictation-shortcut', dictationChoices[dictationRow.selected][0]);
+        });
+        group.add(dictationRow);
 
         const sendRow = new Adw.SwitchRow({
             title: 'Send when you let go',
