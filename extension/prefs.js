@@ -7,9 +7,6 @@ import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-// GTK keycodes are Linux input event codes plus 8, an offset kept from X11.
-const KEYCODE_OFFSET = 8;
-
 // Keys that are needed for typing even though they type no character.
 const TYPING_KEYVALS = new Set([
     Gdk.KEY_Return,
@@ -19,19 +16,42 @@ const TYPING_KEYVALS = new Set([
     Gdk.KEY_BackSpace,
 ]);
 
-function isTypingKey(keyval) {
-    return Gdk.keyval_to_unicode(keyval) !== 0 || TYPING_KEYVALS.has(keyval);
+// Holding one of these while the extension types Ctrl+D would turn it into
+// another shortcut, such as Ctrl+Alt+D, which Claude ignores.
+const MODIFIER_KEYVALS = new Set([
+    Gdk.KEY_Shift_L, Gdk.KEY_Shift_R,
+    Gdk.KEY_Control_L, Gdk.KEY_Control_R,
+    Gdk.KEY_Alt_L, Gdk.KEY_Alt_R,
+    Gdk.KEY_Meta_L, Gdk.KEY_Meta_R,
+    Gdk.KEY_Super_L, Gdk.KEY_Super_R,
+    Gdk.KEY_Hyper_L, Gdk.KEY_Hyper_R,
+    Gdk.KEY_ISO_Level3_Shift, Gdk.KEY_ISO_Level5_Shift,
+]);
+
+const HELD_MODIFIERS = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK |
+    Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.SUPER_MASK;
+
+// Why a key cannot be the push-to-talk key, or null when it can.
+function refusalReason(keyval, state) {
+    if (MODIFIER_KEYVALS.has(keyval)) {
+        return 'Ctrl, Alt, Shift and Super cannot be used on their own. ' +
+            'To use Right Alt, set it up as the project page describes, then press it here.';
+    }
+    if (keyval === Gdk.KEY_Multi_key) {
+        // The Compose Key also reaches the focused app, which then swallows
+        // the typed Ctrl+D into a Compose sequence.
+        return 'The Compose Key cannot be used, because Claude would treat it as the start of a special character.';
+    }
+    if (state & HELD_MODIFIERS)
+        return 'Press a single key, without holding Ctrl, Alt, Shift or Super.';
+    if (Gdk.keyval_to_unicode(keyval) !== 0 || TYPING_KEYVALS.has(keyval))
+        return 'That key is needed for typing. Pick another, such as Right Alt set up as F24, or Menu.';
+    return null;
 }
 
-// Turns an input event code into a name such as "Alt (right)" or "F13".
-function keyLabel(display, eventCode) {
-    const [found, , keyvals] = display.map_keycode(eventCode + KEYCODE_OFFSET);
-    if (!found || keyvals.length === 0)
-        return `Key ${eventCode}`;
-    return Gdk.keyval_name(keyvals[0])
-        .replace(/_R$/, ' (right)')
-        .replace(/_L$/, ' (left)')
-        .replaceAll('_', ' ');
+function shortcutLabel(accelerator) {
+    const [, keyval] = Gtk.accelerator_parse(accelerator);
+    return Gtk.accelerator_get_label(keyval, 0);
 }
 
 function askForKey(window, settings) {
@@ -45,14 +65,16 @@ function askForKey(window, settings) {
         // Sees every key before the Cancel button can act on Enter or Space.
         propagation_phase: Gtk.PropagationPhase.CAPTURE,
     });
-    keyController.connect('key-pressed', (_controller, keyval, keycode) => {
+    keyController.connect('key-pressed', (_controller, keyval, _keycode, state) => {
         if (keyval === Gdk.KEY_Escape) {
             dialog.close();
-        } else if (isTypingKey(keyval)) {
-            dialog.body = 'That key is needed for typing. ' +
-                'Pick another, such as Right Alt, Right Ctrl, Menu or F13.';
+            return Gdk.EVENT_STOP;
+        }
+        const reason = refusalReason(keyval, state);
+        if (reason) {
+            dialog.body = reason;
         } else {
-            settings.set_uint('push-to-talk-key', keycode - KEYCODE_OFFSET);
+            settings.set_strv('push-to-talk-shortcut', [Gtk.accelerator_name(keyval, 0)]);
             dialog.close();
         }
         return Gdk.EVENT_STOP;
@@ -68,10 +90,10 @@ export default class ClaudePushToTalkPreferences extends ExtensionPreferences {
 
         const keyButton = new Gtk.Button({valign: Gtk.Align.CENTER});
         const showKey = () => {
-            keyButton.label = keyLabel(window.get_display(), settings.get_uint('push-to-talk-key'));
+            keyButton.label = shortcutLabel(settings.get_strv('push-to-talk-shortcut')[0] ?? '');
         };
         showKey();
-        settings.connect('changed::push-to-talk-key', showKey);
+        settings.connect('changed::push-to-talk-shortcut', showKey);
         keyButton.connect('clicked', () => askForKey(window, settings));
 
         const keyRow = new Adw.ActionRow({

@@ -1,0 +1,6 @@
+// Right Alt types F24, a key apps ignore, so it can be the push-to-talk key
+// without acting as Alt or starting a Compose sequence.
+partial modifier_keys
+xkb_symbols "ralt_f24" {
+    replace key <RALT> { type[Group1] = "ONE_LEVEL", symbols[Group1] = [ F24 ] };
+};

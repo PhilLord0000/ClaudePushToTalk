@@ -2,11 +2,11 @@
 <schemalist>
   <schema id="org.gnome.shell.extensions.claude-push-to-talk"
           path="/org/gnome/shell/extensions/claude-push-to-talk/">
-    <key name="push-to-talk-key" type="u">
-      <!-- 100 is Right Alt (KEY_RIGHTALT in linux/input-event-codes.h). -->
-      <default>100</default>
+    <key name="push-to-talk-shortcut" type="as">
+      <!-- F24 is Right Alt once the key map from the project's xkb folder is in use. -->
+      <default><![CDATA[['F24']]]></default>
       <summary>Push-to-talk key</summary>
-      <description>Linux input event code of the key to hold while talking to Claude.</description>
+      <description>Key to hold while talking to Claude, as a GTK accelerator name.</description>
     </key>
     <key name="send-on-release" type="b">
       <default>false</default>
